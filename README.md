@@ -6,6 +6,8 @@ It watches `events.k8s.io/v1` Events, matches them to services in an x-ray servi
 
 Configuration is flags-only. Logs go through [zerolog](https://github.com/rs/zerolog).
 
+For the controller built step by step from the lab prompts, see the [Always-on Kubernetes Event controller rebuild](alwayson-rebuild/README.md). Its README includes build instructions, a kind walkthrough, and screenshots.
+
 ## Requirements
 
 - Go 1.27 or later

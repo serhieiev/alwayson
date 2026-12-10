@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: xray-dependency-demo
+  namespace: alwayson-lab
+data:
+  services.yaml: |
+    entries:
+      - name: lab-storefront
+        kind: service
+        text: Simulated storefront service that submits orders to checkout.
+        calls: [lab-checkout]
+        attrs: {namespace: alwayson-lab, team: lab-platform}
+      - name: lab-checkout
+        kind: service
+        text: Simulated checkout service that authorizes payments.
+        calls: [lab-payments]
+        attrs: {namespace: alwayson-lab, team: lab-platform, tier: "2", blast_radius: "0.35"}
+      - name: lab-payments
+        kind: service
+        text: Simulated payments service that records transactions in the ledger.
+        calls: [lab-ledger]
+        attrs: {namespace: alwayson-lab, team: lab-finance}
+      - name: lab-ledger
+        kind: service
+        text: Simulated ledger service for payment transactions.
+        attrs: {namespace: alwayson-lab, team: lab-finance}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: xray-dependency-demo
+  namespace: alwayson-lab
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    fsGroup: 65532
+    seccompProfile: {type: RuntimeDefault}
+  initContainers:
+    - name: embeddings
+      image: localhost/alwayson-nomic:bb8da3be-3e243421
+      imagePullPolicy: Never
+      restartPolicy: Always
+      args: [--host, 127.0.0.1, --port, "8090", --model, /models/model.gguf, --embeddings, --parallel, "1", --ctx-size, "2048", --ubatch-size, "2048", --threads, "2"]
+      startupProbe:
+        exec:
+          command: [curl, -fsS, http://127.0.0.1:8090/health]
+        periodSeconds: 2
+        failureThreshold: 90
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: ["ALL"]}
+    - name: build-service-map
+      image: ghcr.io/triageagent-dev/xray:v2.13.1
+      imagePullPolicy: IfNotPresent
+      args: [graph, servicemap, -in=/catalog/services.yaml, -label=lab-dependency-demo, -snapshot-dir=/maps]
+      volumeMounts:
+        - {name: catalog, mountPath: /catalog, readOnly: true}
+        - {name: maps, mountPath: /maps}
+  containers:
+    - name: xray
+      image: ghcr.io/triageagent-dev/xray:v2.13.1
+      imagePullPolicy: IfNotPresent
+      args: [graph, serve-snapshots, -addr=127.0.0.1:8085, -snapshot-dir=/maps, -store-path=/notes/memory.db, -memory-map=session]
+      volumeMounts:
+        - {name: maps, mountPath: /maps, readOnly: true}
+        - {name: notes, mountPath: /notes}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: ["ALL"]}
+  volumes:
+    - name: catalog
+      configMap: {name: xray-dependency-demo}
+    - name: maps
+      emptyDir: {}
+    - name: notes
+      emptyDir: {}
