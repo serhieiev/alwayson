@@ -6,6 +6,8 @@ When a `lab-checkout` Pod fails to schedule, Kubernetes can report the same prob
 
 ![Workspace showing the service graph and a chat answer tracing checkout dependencies across two hops](docs/screenshots/workspace-dependencies.png)
 
+For the engineering trade-offs behind the two implementations, read the [comparison with Denys’s reference controller](docs/controller-comparison.md).
+
 ## What it does
 
 - Watches `events.k8s.io/v1` Events in one namespace. Logs distinguish Events loaded at startup from later watch notifications.
