@@ -22,6 +22,7 @@ import (
 	"github.com/triageagent-dev/alwayson/internal/kube"
 	"github.com/triageagent-dev/alwayson/internal/llm"
 	"github.com/triageagent-dev/alwayson/internal/logger"
+	scheduler "github.com/triageagent-dev/alwayson/internal/max"
 	mcpclient "github.com/triageagent-dev/alwayson/internal/mcp/client"
 	mcpserver "github.com/triageagent-dev/alwayson/internal/mcp/server"
 	"github.com/triageagent-dev/alwayson/internal/observe"
@@ -265,6 +266,7 @@ func run() error {
 	tools := mcpserver.NewGateway(mcpserver.NewInternal(sources, log), mcpMgr, mcpserver.GatewayOptions{
 		AllowTools:  cfg.AllowToolsFor(),
 		AllowOwners: []string{"triageagent-dev"},
+		GitHubRepo:  cfg.MCPGitHubRepo,
 		KubeContext: cluster.Context,
 		Log:         log,
 	})
@@ -274,11 +276,40 @@ func run() error {
 		}
 	}
 
+	var maxTools *chat.MAXTools
+	var maxDone chan error
+	if cfg.MAXConfigMap != "" {
+		namespace, name, _ := strings.Cut(cfg.MAXConfigMap, "/")
+		identity := scheduler.AXIdentity{Server: cfg.MAXAXServer}
+		if cfg.MAXIdentityConfigMap != "" {
+			identity.Bindings = client.CoreV1().ConfigMaps(namespace)
+			identity.BindingName = cfg.MAXIdentityConfigMap
+		}
+		reports, err := scheduler.NewReportExecutor(ctx, client, identity.Discover)
+		if err != nil {
+			return fmt.Errorf("MAX identity: %w", err)
+		}
+		log.Info().Str("task_uid", reports.Owner().TaskUID).Str("actor_uid", reports.Owner().ActorUID).Msg("MAX owner verified")
+		work, err := scheduler.NewConfigMapStore(client.CoreV1().ConfigMaps(namespace), name)
+		if err != nil {
+			return err
+		}
+		maxTools, err = chat.NewMAXTools(work, reports)
+		if err != nil {
+			return err
+		}
+		maxDone = make(chan error, 1)
+		go func() {
+			maxDone <- maxTools.Run(log.WithContext(ctx))
+			stop()
+		}()
+	}
+
 	if cfg.MCPListen != "" {
 		info := version.Current(cluster.Context, cluster.Server)
 		srv := mcpserver.New(cfg.MCPListen, info, log, sources)
 		if cfg.UI {
-			srv.Handle("/", newUI(ctx, cfg, log, gem, xr, srv, sources, store, workspace, tracker, tools))
+			srv.Handle("/", newUI(ctx, cfg, log, gem, xr, srv, sources, store, workspace, tracker, tools, maxTools))
 		}
 		if err := srv.Start(ctx); err != nil {
 			return fmt.Errorf("mcp listen %s: %w", cfg.MCPListen, err)
@@ -298,14 +329,21 @@ func run() error {
 		Events:         evbuf,
 	}, log)
 
-	return ctrl.Run(ctx)
+	err = ctrl.Run(ctx)
+	if maxDone != nil {
+		stop()
+		if maxErr := <-maxDone; maxErr != nil && !errors.Is(maxErr, context.Canceled) {
+			return fmt.Errorf("MAX controller: %w", maxErr)
+		}
+	}
+	return err
 }
 
 // newUI builds the web UI handler: JSON views over the in-process MCP tools,
 // chat on --chat-model and voice on the Live model (both need --gemini), with
 // the chat/voice system prompt from x-ray memory.
 func newUI(ctx context.Context, cfg config.Config, log zerolog.Logger, gem *gemini.Client, xr *xray.Client,
-	srv *mcpserver.Server, sources mcpserver.Sources, store *issue.Store, workspace string, tracker *usage.Tracker, tools mcpserver.ToolRunner) http.Handler {
+	srv *mcpserver.Server, sources mcpserver.Sources, store *issue.Store, workspace string, tracker *usage.Tracker, tools mcpserver.ToolRunner, maxTools *chat.MAXTools) http.Handler {
 	if tools == nil {
 		tools = srv.Internal()
 	}
@@ -323,7 +361,7 @@ func newUI(ctx context.Context, cfg config.Config, log zerolog.Logger, gem *gemi
 		Version:     version.Version,
 		Log:         log,
 	}
-	engine := &chat.Engine{Model: cfg.ChatModel, Tools: tools, Log: log}
+	engine := &chat.Engine{Model: cfg.ChatModel, Tools: tools, MAX: maxTools, Log: log}
 	if xr != nil {
 		engine.Memory = xr
 		loader := &prompt.Loader{Mem: xr, Key: cfg.ChatPromptKey, TTL: cfg.ReflectionPromptTTL, Log: log}

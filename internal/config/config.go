@@ -11,40 +11,44 @@ import (
 
 // Config holds process flags for alwayson.
 type Config struct {
-	Kubeconfig          string
-	Context             string
-	Master              string
-	Namespace           string
-	Resync              time.Duration
-	LogLevel            string
-	LogFormat           string
-	SkipInfo            bool
-	Dedup               bool
-	DedupWindow         time.Duration
-	DedupMaxKeys        int
-	Gemini              bool
-	GeminiAuth          string
-	GeminiProject       string
-	GeminiLocation      string
-	GeminiDecisionModel string
-	GeminiFastModel     string
-	GeminiLiveModel     string
-	GeminiTimeout       time.Duration
-	MCPServers          []MCPServer
-	MCPHeaders          []MCPHeader
-	MCPAllowTools       []MCPToolAllow
-	MCPListen           string
-	EventsBuffer        int
-	XRayServer          string
-	XRayMap             string
-	XRayMemoryMap       string
-	Workspace           string
-	ThresholdWarning    float64
-	ThresholdCritical   float64
-	DecisionsSeverity   bool
-	DecisionTimeout     time.Duration
-	QPS                 float64
-	Burst               int
+	Kubeconfig           string
+	Context              string
+	Master               string
+	Namespace            string
+	Resync               time.Duration
+	LogLevel             string
+	LogFormat            string
+	SkipInfo             bool
+	Dedup                bool
+	DedupWindow          time.Duration
+	DedupMaxKeys         int
+	Gemini               bool
+	GeminiAuth           string
+	GeminiProject        string
+	GeminiLocation       string
+	GeminiDecisionModel  string
+	GeminiFastModel      string
+	GeminiLiveModel      string
+	GeminiTimeout        time.Duration
+	MCPServers           []MCPServer
+	MCPHeaders           []MCPHeader
+	MCPAllowTools        []MCPToolAllow
+	MCPGitHubRepo        string
+	MAXAXServer          string
+	MAXIdentityConfigMap string
+	MAXConfigMap         string
+	MCPListen            string
+	EventsBuffer         int
+	XRayServer           string
+	XRayMap              string
+	XRayMemoryMap        string
+	Workspace            string
+	ThresholdWarning     float64
+	ThresholdCritical    float64
+	DecisionsSeverity    bool
+	DecisionTimeout      time.Duration
+	QPS                  float64
+	Burst                int
 
 	Reflection                bool
 	ReflectionModel           string
@@ -178,12 +182,16 @@ func (c *Config) AddFlags(fs *flag.FlagSet) {
 		"Model ID for Live sessions (default gemini-3.8-live).")
 	fs.DurationVar(&c.GeminiTimeout, "gemini-timeout", c.GeminiTimeout,
 		"Timeout for each Gemini request (default 30s).")
+	fs.StringVar(&c.MAXIdentityConfigMap, "max-identity-configmap", "", "Read the operator-bound AX identity from this ConfigMap in the MAX namespace instead of calling AX.")
+	fs.StringVar(&c.MAXAXServer, "max-ax-server", "", "Explicit AX server URL for MAX text chat tools. Requires --max-configmap.")
+	fs.StringVar(&c.MAXConfigMap, "max-configmap", "", "Pre-created namespace/name for MAX work records. Select one AX identity source.")
 	fs.Var((*mcpServerList)(&c.MCPServers), "mcp-server",
 		"Upstream MCP server to call, repeatable. Format name=url (Streamable HTTP) or name=cmd:command args (stdio). A URL with an empty path gets /mcp appended.")
 	fs.Var((*mcpHeaderList)(&c.MCPHeaders), "mcp-header",
 		"Extra HTTP header for an upstream MCP server, repeatable. Format name:Key=Value. A bearer token can also come from MCP_<NAME>_TOKEN.")
 	fs.Var((*mcpToolAllowList)(&c.MCPAllowTools), "mcp-allow-tools",
 		"Limit which tools of an upstream MCP server chat, voice and reflection may use, repeatable. Format server=tool,tool,prefix_* (names as the server reports them, * wildcards allowed, bare * means all). A server without this flag exposes all its tools.")
+	fs.StringVar(&c.MCPGitHubRepo, "mcp-github-repo", "", "Pin GitHub MCP reads to one owner/repo. Defaults to the course organization when omitted.")
 	fs.StringVar(&c.MCPListen, "mcp-listen", c.MCPListen,
 		"Listen address for the alwayson MCP server (Streamable HTTP at /mcp). Empty (default) disables it. Example: :8090.")
 	fs.IntVar(&c.EventsBuffer, "events-buffer", c.EventsBuffer,
@@ -293,6 +301,22 @@ func (l *stringList) Set(v string) error {
 
 // Validate checks flag values that can be rejected without talking to a cluster.
 func (c *Config) Validate() error {
+	if c.MAXAXServer != "" || c.MAXConfigMap != "" || c.MAXIdentityConfigMap != "" {
+		ns, name, ok := strings.Cut(c.MAXConfigMap, "/")
+		if !ok || ns == "" || name == "" || strings.Contains(name, "/") || strings.ContainsAny(c.MAXConfigMap, " \t\r\n") ||
+			(c.MAXAXServer == "") == (c.MAXIdentityConfigMap == "") || name == c.MAXIdentityConfigMap || strings.ContainsAny(c.MAXIdentityConfigMap, "/ \t\n\r") {
+			return fmt.Errorf("MAX requires --max-configmap=namespace/name and either --max-ax-server or a separate --max-identity-configmap=name")
+		}
+		if !c.Gemini || !c.UI || c.MCPListen == "" {
+			return fmt.Errorf("MAX requires --gemini, the web UI and --mcp-listen")
+		}
+	}
+	if c.MCPGitHubRepo != "" {
+		owner, repo, ok := strings.Cut(c.MCPGitHubRepo, "/")
+		if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") || strings.ContainsAny(c.MCPGitHubRepo, " \t\r\n") {
+			return fmt.Errorf("--mcp-github-repo requires owner/repo")
+		}
+	}
 	if err := ParseLogLevel(c.LogLevel); err != nil {
 		return err
 	}

@@ -23,7 +23,7 @@
 //
 //	search_graph: {query, count, results:[{qn,kind,title,file,line,score,preview,repo,parent,blast,...}], note}
 //	get_graph_node: {qn,repo,kind,title,content,attrs,calls,called_by,imports,...}
-//	  calls are downstream; called_by are upstream (what depends on this node).
+//	  Alwayson presents calls as upstream dependencies and called_by as downstream callers.
 //	get_graph_impact: {seeds, depth, count, impacted:[{QN,Depth}], unknown, note}
 //	remember: {map, qn, at, expires, notes, note}
 //	recall: {map, count, query, notes:[{qn,at,text,title,expires,attrs}], note}
@@ -32,8 +32,8 @@
 // (also `blast_radius`, `blastRadius`, `radius`, or the same keys under
 // `attrs`). Official x-ray briefHit on main (index.Hit / briefHit in
 // mcpserver.go) does not yet document this field, but that is where the
-// service map publishes the value. get_graph_node and get_graph_impact are
-// used only for description and edges, never for blast. A hit with no blast
+// service map publishes the value. Only get_graph_node supplies direct edges.
+// Impact traversal is bidirectional and may include indirect neighbors. A hit with no blast
 // number leaves BlastKnown false; the analyzer treats that as 0 (remember
 // only) and warns once per service. There is no derivation from impact count.
 package xray
@@ -344,8 +344,7 @@ func (c *Client) loadService(ctx context.Context, hit Hit, name, namespace strin
 
 	node, err := c.getNode(ctx, hit.QN)
 	if err != nil {
-		// Still try impact for edges so a node failure does not drop a found service.
-		c.fillEdges(ctx, svc)
+		// Keep the search hit without inventing edges when the node is unavailable.
 		meta.applyService(svc)
 		svc.Description = firstNonEmpty(meta.Description, hit.Description, hit.Title, hit.Preview, name)
 		return svc, nil
@@ -355,9 +354,8 @@ func (c *Client) loadService(ctx context.Context, hit Hit, name, namespace strin
 		svc.Name = node.Title
 	}
 	svc.Kind = firstNonEmpty(node.Kind, svc.Kind)
-	svc.Upstream = node.Upstream
-	svc.Downstream = node.Downstream
-	c.fillEdges(ctx, svc)
+	svc.Upstream = serviceNeighbors(svc, node.Upstream)
+	svc.Downstream = serviceNeighbors(svc, node.Downstream)
 	meta.applyService(svc)
 	svc.Description = firstNonEmpty(meta.Description, hit.Description, hit.Title, name)
 	return svc, nil
@@ -371,21 +369,21 @@ func (c *Client) getNode(ctx context.Context, qn string) (*nodeView, error) {
 	return parseNode(body), nil
 }
 
-func (c *Client) fillEdges(ctx context.Context, svc *Service) {
-	if len(svc.Upstream) > 0 && len(svc.Downstream) > 0 {
-		return
+// serviceNeighbors uses the same service IDs as the UI and dependency cache.
+// Keep the full QN for another map: two maps can both have a service named db.
+func serviceNeighbors(svc *Service, refs []string) []string {
+	catalog, _, qualified := strings.Cut(svc.QN, "//")
+	var names []string
+	for _, ref := range refs {
+		name := strings.TrimSpace(ref)
+		if qualified && strings.HasPrefix(name, catalog+"//") {
+			name = firstNonEmpty(qnSuffix(name), qnTail(name))
+		}
+		if name != svc.Name && name != svc.QN {
+			names = append(names, name)
+		}
 	}
-	body, err := c.call(ctx, "get_graph_impact", map[string]any{"seeds": []string{svc.QN}})
-	if err != nil || body == nil {
-		return
-	}
-	up, down := parseImpact(body, svc.QN)
-	if len(svc.Upstream) == 0 {
-		svc.Upstream = up
-	}
-	if len(svc.Downstream) == 0 {
-		svc.Downstream = down
-	}
+	return uniqueStrings(names)
 }
 
 // Remember writes a note. typ is stored as attrs type=<typ>; about names the

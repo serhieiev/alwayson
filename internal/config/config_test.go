@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+func TestMAXFlags(t *testing.T) {
+	c := Default()
+	fs := flag.NewFlagSet("max", flag.ContinueOnError)
+	c.AddFlags(fs)
+	if c.MAXConfigMap != "" || c.MAXAXServer != "" {
+		t.Fatal("MAX should be opt-in")
+	}
+	if err := fs.Parse([]string{"--gemini", "--mcp-listen=:8090", "--max-ax-server=http://ax.example:8080", "--max-configmap=alwayson/work"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []func(*Config){
+		func(c *Config) { c.Gemini = false },
+		func(c *Config) { c.UI = false },
+		func(c *Config) { c.MCPListen = "" },
+		func(c *Config) { c.MAXAXServer = "" },
+		func(c *Config) { c.MAXConfigMap = "work" },
+		func(c *Config) { c.MAXConfigMap = "alwayson/work/other" },
+	} {
+		bad := c
+		invalid(&bad)
+		if bad.Validate() == nil {
+			t.Fatal("accepted incomplete MAX settings")
+		}
+	}
+}
+
 func TestDefaultFlags(t *testing.T) {
 	c := Default()
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
@@ -386,5 +415,25 @@ func TestMCPAllowToolsRejectsBadValues(t *testing.T) {
 	c.MCPAllowTools = []MCPToolAllow{{Server: "xray", Tools: []string{"a"}}, {Server: "XRAY", Tools: []string{"b"}}}
 	if err := c.Validate(); err == nil {
 		t.Fatal("duplicate server must fail")
+	}
+}
+
+func TestMAXIdentityBinding(t *testing.T) {
+	c := Default()
+	c.Gemini = true
+	c.MCPListen = ":8090"
+	c.MAXConfigMap = "alwayson/work"
+	c.MAXIdentityConfigMap = "identity"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.MAXAXServer = "http://ax"
+	if c.Validate() == nil {
+		t.Fatal("ambiguous identity")
+	}
+	c.MAXAXServer = ""
+	c.MAXIdentityConfigMap = "work"
+	if c.Validate() == nil {
+		t.Fatal("writable owner record")
 	}
 }

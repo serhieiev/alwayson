@@ -63,6 +63,7 @@ type Engine struct {
 	LLM          llm.LLM
 	Model        string
 	Tools        Tools
+	MAX          *MAXTools // optional, text chat only
 	Memory       Memory
 	Prompt       PromptSource
 	MaxToolCalls int // per request, default 12
@@ -216,6 +217,12 @@ func (e *Engine) Run(ctx context.Context, history []Message, emit func(Event)) e
 	}
 	system := e.SystemPrompt(ctx)
 	decls := e.ToolDecls()
+	var workID string
+	if e.MAX != nil {
+		workID = newWorkID()
+		system += maxInstructions
+		decls = append(decls, maxDeclarations()...)
+	}
 	calls := 0
 	force := ""
 	for turn := 0; turn < maxTurns; turn++ {
@@ -249,7 +256,13 @@ func (e *Engine) Run(ctx context.Context, history []Message, emit func(Event)) e
 				continue
 			}
 			emit(Event{Type: "tool", Tool: c.Name, Args: c.Args})
-			results = append(results, llm.ToolResult{ID: c.ID, Name: c.Name, Response: e.CallTool(ctx, c.Name, c.Args)})
+			var result map[string]any
+			if e.MAX != nil && isMAXTool(c.Name) {
+				result = e.MAX.call(ctx, workID, c.Name, c.Args)
+			} else {
+				result = e.CallTool(ctx, c.Name, c.Args)
+			}
+			results = append(results, llm.ToolResult{ID: c.ID, Name: c.Name, Response: result})
 		}
 		turns = append(turns, llm.Turn{Role: "tool", Results: results})
 	}

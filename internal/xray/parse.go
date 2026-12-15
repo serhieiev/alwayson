@@ -199,39 +199,12 @@ func parseNode(body map[string]any) *nodeView {
 	} else if r, ok := blastFromText(n.Content); ok {
 		n.Blast, n.hasBlast = r, true
 	}
-	// calls = downstream; called_by = upstream. Also accept aliases.
-	n.Downstream = uniqueStrings(append(strList(body, "calls", "downstream", "depends_on", "dependencies"),
-		edgeNames(body, "downstream", "depends_on")...))
-	n.Upstream = uniqueStrings(append(strList(body, "called_by", "upstream", "depended_by", "dependents"),
-		edgeNames(body, "upstream", "depended_by")...))
+	// Match get_dependencies: up walks to dependencies, down to callers.
+	n.Upstream = append(strList(body, "calls", "upstream", "depends_on", "dependencies"),
+		edgeNames(body, "upstream", "depends_on")...)
+	n.Downstream = append(strList(body, "called_by", "downstream", "depended_by", "dependents"),
+		edgeNames(body, "downstream", "depended_by")...)
 	return n
-}
-
-func parseImpact(body map[string]any, seed string) (up, down []string) {
-	if body == nil {
-		return nil, nil
-	}
-	arr, _ := asSlice(body["impacted"])
-	var others []string
-	for _, item := range arr {
-		qn := ""
-		switch v := item.(type) {
-		case string:
-			qn = v
-		default:
-			if m, okm := asMap(v); okm {
-				qn = strField(m, "QN", "qn", "name", "title")
-			}
-		}
-		if qn == "" || strings.EqualFold(qn, seed) {
-			continue
-		}
-		others = append(others, qn)
-	}
-	// Impact is bidirectional; without per-edge direction we treat impacted
-	// nodes as upstream (what a failure would reach). Downstream stays empty
-	// unless the node already supplied it. Blast is never taken from impact.
-	return uniqueStrings(others), down
 }
 
 // blastFromHit reads a numeric blast from a search_graph hit. The preferred
