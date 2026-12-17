@@ -30,6 +30,8 @@ type GatewayOptions struct {
 	// AllowOwners, if non-empty, is the only GitHub org/user a github
 	// server may touch (owner, org, or owner/repo).
 	AllowOwners []string
+	// GitHubRepo pins repository-specific tools to an explicit owner/repo.
+	GitHubRepo string
 	// KubeContext, if set, is the only Kubernetes context a k8s server
 	// may use. A missing context argument is filled in.
 	KubeContext string
@@ -130,7 +132,7 @@ func (g *Gateway) Call(ctx context.Context, name string, args map[string]any) (m
 		args = map[string]any{}
 	}
 	if isGitHubServer(server) {
-		if err := CheckGitHubOwner(args, g.opts.AllowOwners); err != nil {
+		if err := g.opts.checkGitHubScope(args); err != nil {
 			return nil, err
 		}
 	}
@@ -146,6 +148,18 @@ func (g *Gateway) Call(ctx context.Context, name string, args map[string]any) (m
 		return nil, err
 	}
 	return mcpResultMap(res)
+}
+
+func (o GatewayOptions) checkGitHubScope(args map[string]any) error {
+	if o.GitHubRepo == "" {
+		return CheckGitHubOwner(args, o.AllowOwners)
+	}
+	owner, _ := stringArg(args, "owner")
+	repo, _ := stringArg(args, "repo")
+	if owner == "" || repo == "" || !strings.EqualFold(owner+"/"+repo, o.GitHubRepo) {
+		return fmt.Errorf("github tool requires owner and repo pinned to %s", o.GitHubRepo)
+	}
+	return CheckGitHubOwner(args, []string{owner})
 }
 
 // UpstreamToolName is the name advertised to models: <server>_<tool>.

@@ -88,8 +88,8 @@ func TestFindServiceBlastFromSearchHitOnly(t *testing.T) {
 	if svc.Description != "the api" {
 		t.Fatalf("description = %q", svc.Description)
 	}
-	if len(svc.Downstream) != 1 || svc.Downstream[0] != "map//svc/db" {
-		t.Fatalf("downstream = %v", svc.Downstream)
+	if len(svc.Downstream) != 1 || svc.Downstream[0] != "web" || len(svc.Upstream) != 1 || svc.Upstream[0] != "db" {
+		t.Fatalf("unexpected dependencies: %+v", svc)
 	}
 }
 
@@ -233,8 +233,8 @@ func TestFindServiceAttrsPrimaryOverPreview(t *testing.T) {
 	if svc.Description != "Service src/frontend (compose service frontend). Full description." {
 		t.Fatalf("description should come from node content, got %q", svc.Description)
 	}
-	if len(svc.Downstream) != 2 || svc.Downstream[0] != "ad" {
-		t.Fatalf("downstream = %v", svc.Downstream)
+	if len(svc.Upstream) != 2 || svc.Upstream[0] != "ad" {
+		t.Fatalf("unexpected dependencies: %+v", svc)
 	}
 }
 
@@ -567,5 +567,35 @@ func TestSearchLogIncludesMap(t *testing.T) {
 	}
 	if found["map"] != "trial-triage-services" {
 		t.Fatalf("log map = %v", found["map"])
+	}
+}
+
+func TestCatalogDirectDependencies(t *testing.T) {
+	const prefix = "lab//lab.catalog.json::"
+	for _, tc := range []struct {
+		name     string
+		node     any
+		up, down string
+	}{
+		{"caller", map[string]any{"calls": []any{prefix + "db", "db", prefix + "api", map[string]any{"qn": prefix + "db"}}}, "db", ""},
+		{"callee", map[string]any{"called_by": []any{prefix + "web"}}, "", "web"},
+		{"isolated", map[string]any{"title": "api"}, "", ""},
+		{"unavailable", errors.New("node unavailable"), "", ""},
+		{"other map", map[string]any{"calls": []any{"other//other.catalog.json::db", prefix + "db"}}, "other//other.catalog.json::db,db", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &recordingCaller{fakeCaller: fakeCaller{tools: map[string]any{
+				"get_graph_node":   tc.node,
+				"get_graph_impact": map[string]any{"impacted": []any{map[string]any{"QN": prefix + "indirect", "Depth": 2}}},
+			}}}
+			svc, err := New(rec, "xray", zerolog.Nop()).GetServiceByQN(context.Background(), prefix+"api")
+			if err != nil || svc == nil || svc.QN != prefix+"api" || svc.Name != "api" ||
+				strings.Join(svc.Upstream, ",") != tc.up || strings.Join(svc.Downstream, ",") != tc.down {
+				t.Fatalf("want direct dependencies %q and callers %q, got %+v, %v", tc.up, tc.down, svc, err)
+			}
+			if len(rec.callsNamed("get_graph_impact")) != 0 {
+				t.Fatal("impact traversal cannot establish a direct edge")
+			}
+		})
 	}
 }

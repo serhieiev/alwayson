@@ -45,28 +45,11 @@ func TestParseNodeEdgesWithoutUsingBlastForIngest(t *testing.T) {
 		"calls":     []any{"map//svc/db"},
 		"called_by": []any{"map//svc/web"},
 	})
-	if len(n.Downstream) != 1 || n.Downstream[0] != "map//svc/db" {
+	if len(n.Downstream) != 1 || n.Downstream[0] != "map//svc/web" {
 		t.Fatalf("downstream = %v", n.Downstream)
 	}
-	if len(n.Upstream) != 1 || n.Upstream[0] != "map//svc/web" {
+	if len(n.Upstream) != 1 || n.Upstream[0] != "map//svc/db" {
 		t.Fatalf("upstream = %v", n.Upstream)
-	}
-}
-
-func TestParseImpactDoesNotDeriveBlast(t *testing.T) {
-	up, down := parseImpact(map[string]any{
-		"count": 3,
-		"impacted": []any{
-			map[string]any{"QN": "map//svc/api", "Depth": 0},
-			map[string]any{"QN": "map//svc/web", "Depth": 1},
-			map[string]any{"QN": "map//svc/job", "Depth": 1},
-		},
-	}, "map//svc/api")
-	if len(up) != 2 {
-		t.Fatalf("up = %v", up)
-	}
-	if len(down) != 0 {
-		t.Fatalf("down = %v", down)
 	}
 }
 

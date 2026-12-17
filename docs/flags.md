@@ -36,6 +36,9 @@ Environment variables used by some flags (set them in the shell, never in the re
 | `--log-format` | `console` | Log format: json or console. |
 | `--log-level` | `info` | Log level: trace, debug, info, warn, or error. |
 | `--master` | (empty) | Optional Kubernetes API server URL, overriding the value in the selected context. |
+| `--max-ax-server` | (empty) | Explicit AX server URL for MAX text chat tools. Requires the runner's loopback `AX_METADATA_URL`, the AX CLI, Gemini, the web UI and `--max-configmap`. |
+| `--max-identity-configmap` | (empty) | Operator-managed identity ConfigMap name in the work namespace. Read-only for the guest. Match the launch Task UID before using the bound actor UID. Mutually exclusive with `--max-ax-server`. |
+| `--max-configmap` | (empty) | Pre-created `namespace/name` for MAX work records. Requires named get and update access and one of the two identity sources. Report contents remain in process memory. |
 | `--mcp-allow-tools` | (empty) | Limit which tools of an upstream MCP server chat, voice and reflection may use, repeatable. Format server=tool,tool,prefix_* (names as the server reports them, * wildcards allowed, bare * means all). A server without this flag exposes all its tools. |
 | `--mcp-header` | (empty) | Extra HTTP header for an upstream MCP server, repeatable. Format name:Key=Value. A bearer token can also come from MCP_<NAME>_TOKEN. |
 | `--mcp-listen` | (empty) | Listen address for the alwayson MCP server (Streamable HTTP at /mcp). Empty (default) disables it. Example: :8090. |

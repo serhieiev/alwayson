@@ -251,7 +251,7 @@ type ServiceView struct {
 	Severity     string   `json:"severity,omitempty"`
 	LastLookedUp string   `json:"last_looked_up,omitempty"`
 	OpenIssues   int      `json:"open_issue_count,omitempty"`
-	Upstream     []string `json:"upstream" jsonschema:"service names this one depends on (edges from get_graph_node / get_graph_impact)"`
+	Upstream     []string `json:"upstream" jsonschema:"service names this one depends on (direct edges from get_graph_node)"`
 	Downstream   []string `json:"downstream" jsonschema:"service names that depend on this one"`
 }
 

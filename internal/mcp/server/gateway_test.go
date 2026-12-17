@@ -59,6 +59,22 @@ func TestCheckGitHubOwner(t *testing.T) {
 	}
 }
 
+func TestGitHubRepositoryScope(t *testing.T) {
+	o := GatewayOptions{GitHubRepo: "agent-substrate/substrate"}
+	if err := o.checkGitHubScope(map[string]any{"owner": "Agent-Substrate", "repo": "substrate"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []map[string]any{
+		{"owner": "agent-substrate", "repo": "other"},
+		{"owner": "other", "repo": "substrate"},
+		{"query": "repo:other/substrate"},
+	} {
+		if err := o.checkGitHubScope(args); err == nil {
+			t.Errorf("accepted out-of-scope args %v", args)
+		}
+	}
+}
+
 func TestPinKubeContext(t *testing.T) {
 	want := "gke_triage-agent-dev_europe-west3-a_trial"
 	out, err := PinKubeContext(map[string]any{"name": "pods"}, want)
