@@ -31,10 +31,11 @@ type noArgs struct{}
 
 // The on-demand tools, for the chat, voice and MCP clients.
 const (
-	toolStartRCA  = "start_rca"
-	toolGetRun    = "get_investigation"
-	toolWatch     = "control_watch"
-	toolReasonNow = "run_reasoning"
+	toolScheduleStatus = "schedule_status"
+	toolStartRCA       = "start_rca"
+	toolGetRun         = "get_investigation"
+	toolWatch          = "control_watch"
+	toolReasonNow      = "run_reasoning"
 )
 
 // leaderTools adds the leader's tools to another runner's.
@@ -61,6 +62,7 @@ func (r leaderTools) Specs() []mcpserver.ToolSpec {
 		out = r.next.Specs()
 	}
 	return append(out,
+		mcpserver.ToolSpec{Name: toolScheduleStatus, Description: "For requests like status in 5 minutes, schedule one fresh Deployment read after the delay and post it to this chat. Default default/demo-web. Return workflow_id and due_at immediately. Call once per explicit request.", InputSchema: schema[statusArgs]()},
 		mcpserver.ToolSpec{Name: toolStartRCA, Description: "Start a root cause analysis by a spot. Returns its id and first hypothesis; the full report comes later.", InputSchema: schema[rcaArgs]()},
 		mcpserver.ToolSpec{Name: toolGetRun, Description: "Where an investigation or watch is: state, hypothesis, report, checks.", InputSchema: schema[idArgs]()},
 		mcpserver.ToolSpec{Name: toolWatch, Description: "Stop a watch or change how often it checks.", InputSchema: schema[watchArgs]()},
@@ -73,6 +75,8 @@ func (r leaderTools) Call(ctx context.Context, name string, args map[string]any)
 	str := func(k string) string { s, _ := args[k].(string); return s }
 	flag := func(k string) bool { b, _ := args[k].(bool); return b }
 	switch name {
+	case toolScheduleStatus:
+		return r.l.scheduleStatus(ctx, args)
 	case toolStartRCA:
 		id, err := r.l.StartRCA(ctx, RCARequest{Subject: str("subject"), Namespace: str("namespace"), Object: str("object"), Watch: flag("watch")})
 		if err != nil {
