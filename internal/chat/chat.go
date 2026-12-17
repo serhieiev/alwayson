@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -188,14 +190,11 @@ func (e *Engine) dispatch(ctx context.Context, name string, args map[string]any)
 	}
 }
 
+var statusCommand = regexp.MustCompile(`(?i)^status\s+in\s+([0-9]+)\s+min(?:ute)?s?[.!?]?$`)
+
 // Run answers the last user message in history, calling tools as needed.
 // emit receives tool and text events; the final event is done or error.
 func (e *Engine) Run(ctx context.Context, history []Message, emit func(Event)) error {
-	if e.LLM == nil {
-		err := fmt.Errorf("chat model is not configured (start with --gemini)")
-		emit(Event{Type: "error", Text: err.Error()})
-		return err
-	}
 	maxCalls := e.MaxToolCalls
 	if maxCalls <= 0 {
 		maxCalls = 12
@@ -214,8 +213,32 @@ func (e *Engine) Run(ctx context.Context, history []Message, emit func(Event)) e
 		emit(Event{Type: "error", Text: err.Error()})
 		return err
 	}
-	system := e.SystemPrompt(ctx)
 	decls := e.ToolDecls()
+	// A precise timer command needs a real receipt even when the model is unavailable.
+	if m := statusCommand.FindStringSubmatch(turns[len(turns)-1].Text); m != nil {
+		for _, d := range decls {
+			if d.Name != "schedule_status" {
+				continue
+			}
+			minutes, _ := strconv.Atoi(m[1])
+			args := map[string]any{"delay_minutes": minutes}
+			emit(Event{Type: "tool", Tool: d.Name, Args: args})
+			out, err := e.dispatch(ctx, d.Name, args)
+			if err != nil {
+				emit(Event{Type: "error", Text: err.Error()})
+				return err
+			}
+			emit(Event{Type: "text", Text: fmt.Sprintf("Scheduled %s in Temporal. Workflow ID %s, Run ID %s. Due %s. I’ll post the fresh status here.", out["target"], out["workflow_id"], out["run_id"], out["due_at"])})
+			emit(Event{Type: "done"})
+			return nil
+		}
+	}
+	if e.LLM == nil {
+		err := fmt.Errorf("chat model is not configured (start with --gemini)")
+		emit(Event{Type: "error", Text: err.Error()})
+		return err
+	}
+	system := e.SystemPrompt(ctx)
 	calls := 0
 	force := ""
 	for turn := 0; turn < maxTurns; turn++ {

@@ -301,6 +301,7 @@ func StartLeader(ctx context.Context, o Options, deps LeaderDeps) *Leader {
 			Interceptors: []interceptor.WorkerInterceptor{&spendGate{t: t}, alerts},
 		})
 		w.RegisterWorkflow(RCAWorkflow)
+		w.RegisterWorkflow(StatusWorkflow)
 		w.RegisterWorkflow(ReflectionWorkflow)
 		w.RegisterWorkflow(ReasoningWorkflow)
 		w.RegisterWorkflow(LoopWorkflow)
